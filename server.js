@@ -256,7 +256,7 @@ SERVICES & PRICING
 
 1. WEBSITE DEVELOPMENT
 Modern, responsive websites for businesses, organizations, and personal brands.
-💰 Price Range: $50 – $800
+💰 Price Range: $50 – $300
 ⏱️ Timeframe: Static websites delivered within 24 hours
 
 2. E-COMMERCE WEBSITE DEVELOPMENT
@@ -271,22 +271,22 @@ Custom web systems: booking platforms, dashboards, business tools.
 
 4. AI AUTOMATION SOLUTIONS
 AI chatbots, automation systems, and intelligent business tools.
-💰 Price Range: $70 – $2,000
+💰 Price Range: $70 – $2,00
 ⏱️ Timeframe: 1-3 weeks depending on complexity
 
 5. MOBILE APP DEVELOPMENT
 Android and cross-platform mobile applications.
-💰 Price Range: $200 – $5,000
+💰 Price Range: $200 – $8,00
 ⏱️ Timeframe: 2 weeks to several months depending on complexity
 
 6. UI/UX DESIGN
 User-friendly interface design for websites and applications.
-💰 Price Range: $50 – $600
+💰 Price Range: $50 – $300
 ⏱️ Timeframe: 3-7 days depending on project scope
 
 7. DIGITAL MARKETING
 Growth strategies including SEO and social media campaigns.
-💰 Price Range: $50 – $1,000 per campaign
+💰 Price Range: $50 – $1,00 per campaign
 ⏱️ Timeframe: Ongoing campaigns with monthly reviews
 
 8. WEBSITE MAINTENANCE & SUPPORT
