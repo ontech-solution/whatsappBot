@@ -21,12 +21,17 @@ const supabase = createClient(
   process.env.SUPABASE_KEY
 )
 
+const FACEBOOK_VERIFY_TOKEN = process.env.FACEBOOK_VERIFY_TOKEN || "myverifytoken"
+const FACEBOOK_ACCESS_TOKEN = process.env.FACEBOOK_ACCESS_TOKEN
+
 console.log("=== SERVER STARTING ===")
 console.log("Environment variables loaded:")
 console.log("WHATSAPP_TOKEN:", process.env.WHATSAPP_TOKEN ? "✓ Present" : "✗ Missing")
 console.log("PHONE_ID:", process.env.PHONE_ID ? "✓ Present" : "✗ Missing")
 console.log("DEEPLSEEK_API_KEY:", process.env.DEEPLSEEK_API_KEY ? "✓ Present" : "✗ Missing")
 console.log("VERIFY_TOKEN:", process.env.VERIFY_TOKEN ? "✓ Present" : "✗ Missing")
+console.log("FACEBOOK_ACCESS_TOKEN:", FACEBOOK_ACCESS_TOKEN ? "✓ Present" : "✗ Missing")
+console.log("FACEBOOK_VERIFY_TOKEN:", FACEBOOK_VERIFY_TOKEN ? "✓ Present" : "✗ Missing")
 console.log("SUPABASE_URL:", process.env.SUPABASE_URL ? "✓ Present" : "✗ Missing")
 console.log("SUPABASE_KEY:", process.env.SUPABASE_KEY ? "✓ Present" : "✗ Missing")
 
@@ -96,40 +101,48 @@ app.post("/webhook", async (req, res) => {
     console.log("📱 Message from:", sender)
     console.log("💬 Message text:", messageText)
 
-    // Save user message to Supabase
-    console.log("💾 Saving user message to database...")
-    const { error: saveUserError } = await supabase
-      .from("messages")
-      .insert({
-        phone: sender,
-        role: "user",
-        content: messageText
-      })
-    
-    if (saveUserError) {
-      console.error("Error saving user message:", saveUserError)
-    } else {
-      console.log("✓ User message saved")
+    // Save user message to Supabase (non-blocking)
+    try {
+      console.log("💾 Saving user message to database...")
+      const { error: saveUserError } = await supabase
+        .from("messages")
+        .insert({
+          phone: sender,
+          role: "user",
+          content: messageText
+        })
+      
+      if (saveUserError) {
+        console.error("⚠️ Error saving user message:", saveUserError)
+      } else {
+        console.log("✓ User message saved")
+      }
+    } catch (dbError) {
+      console.error("⚠️ Database error (non-blocking):", dbError.message)
     }
 
     console.log("\n--- Calling Deepseek AI ---")
     const aiResponse = await generateDeepseekResponse(messageText, sender)
     console.log("🤖 AI Response:", aiResponse)
 
-    // Save bot response to Supabase
-    console.log("💾 Saving bot response to database...")
-    const { error: saveBotError } = await supabase
-      .from("messages")
-      .insert({
-        phone: sender,
-        role: "assistant",
-        content: aiResponse
-      })
-    
-    if (saveBotError) {
-      console.error("Error saving bot response:", saveBotError)
-    } else {
-      console.log("✓ Bot response saved")
+    // Save bot response to Supabase (non-blocking)
+    try {
+      console.log("💾 Saving bot response to database...")
+      const { error: saveBotError } = await supabase
+        .from("messages")
+        .insert({
+          phone: sender,
+          role: "assistant",
+          content: aiResponse
+        })
+      
+      if (saveBotError) {
+        console.error("⚠️ Error saving bot response:", saveBotError)
+      } else {
+        console.log("✓ Bot response saved")
+      }
+    } catch (dbError) {
+      console.error("⚠️ Database error (non-blocking):", dbError.message)
     }
 
     console.log("\n--- Sending WhatsApp message ---")
@@ -155,22 +168,26 @@ async function generateDeepseekResponse(message, sender) {
 
   console.log("Generating Deepseek response for:", message)
 
-  // Load conversation history from Supabase
-  console.log("📚 Loading conversation history...")
-  const { data: history, error: historyError } = await supabase
-    .from("messages")
-    .select("role, content")
-    .eq("phone", sender)
-    .order("created_at", { ascending: false })
-    .limit(10)
+  // Load conversation history from Supabase (non-blocking)
+  let conversationHistory = []
+  try {
+    console.log("📚 Loading conversation history...")
+    const { data: history, error: historyError } = await supabase
+      .from("messages")
+      .select("role, content")
+      .eq("phone", sender)
+      .order("created_at", { ascending: false })
+      .limit(10)
 
-  if (historyError) {
-    console.error("Error loading history:", historyError)
-  } else {
-    console.log(`✓ Loaded ${history?.length || 0} previous messages`)
+    if (historyError) {
+      console.error("⚠️ Error loading history (continuing without history):", historyError)
+    } else {
+      console.log(`✓ Loaded ${history?.length || 0} previous messages`)
+      conversationHistory = history ? history.reverse() : []
+    }
+  } catch (dbError) {
+    console.error("⚠️ Database error loading history (continuing without history):", dbError.message)
   }
-
-  const conversationHistory = history ? history.reverse() : []
 
 const systemPrompt = `
 You are the official AI assistant for On Tech Solutions.
@@ -391,6 +408,178 @@ async function sendWhatsApp(to, text) {
   } catch (err) {
 
     console.error("❌ Failed to send WhatsApp message:")
+    console.error("Status:", err.response?.status)
+    console.error("Error data:", JSON.stringify(err.response?.data, null, 2))
+    console.error("Error message:", err.message)
+
+  }
+
+}
+
+
+// ---------- FACEBOOK WEBHOOK VERIFICATION ----------
+app.get("/facebook/webhook", (req, res) => {
+
+  console.log("\n=== FACEBOOK WEBHOOK VERIFICATION REQUEST ===")
+  const mode = req.query["hub.mode"]
+  const token = req.query["hub.verify_token"]
+  const challenge = req.query["hub.challenge"]
+
+  console.log("Mode:", mode)
+  console.log("Token:", token)
+  console.log("Challenge:", challenge)
+
+  if (mode === "subscribe" && token === FACEBOOK_VERIFY_TOKEN) {
+
+    console.log("✓ Facebook webhook verified successfully")
+    res.status(200).send(challenge)
+
+  } else {
+
+    console.log("✗ Facebook webhook verification failed")
+    res.sendStatus(403)
+
+  }
+
+})
+
+
+// ---------- RECEIVE FACEBOOK MESSAGES ----------
+app.post("/facebook/webhook", async (req, res) => {
+
+  console.log("\n=== INCOMING FACEBOOK WEBHOOK ===")
+  console.log("Timestamp:", new Date().toISOString())
+  console.log("Full request body:", JSON.stringify(req.body, null, 2))
+
+  try {
+
+    const entry = req.body.entry?.[0]
+    const messaging = entry?.messaging?.[0]
+
+    console.log("Extracted entry:", entry ? "✓ Found" : "✗ Not found")
+    console.log("Messaging object:", messaging ? "✓ Found" : "✗ Not found")
+
+    if (!messaging || !messaging.message) {
+      console.log("No message to process, returning 200")
+      return res.sendStatus(200)
+    }
+
+    const messageObj = messaging.message
+    const senderId = messaging.sender.id
+    const messageText = messageObj.text
+
+    console.log("📱 Facebook message from:", senderId)
+    console.log("💬 Message text:", messageText)
+
+    // Ignore messages sent by the bot itself
+    if (messageObj.is_echo) {
+      console.log("Ignoring bot echo message")
+      return res.sendStatus(200)
+    }
+
+    // Ignore delivery confirmations
+    if (messageObj.delivery || messageObj.read) {
+      console.log("Ignoring delivery/read receipt")
+      return res.sendStatus(200)
+    }
+
+    // Save user message to Supabase (non-blocking)
+    try {
+      console.log("💾 Saving Facebook user message to database...")
+      const { error: saveUserError } = await supabase
+        .from("messages")
+        .insert({
+          phone: `fb_${senderId}`,
+          role: "user",
+          content: messageText
+        })
+      
+      if (saveUserError) {
+        console.error("⚠️ Error saving Facebook user message:", saveUserError)
+      } else {
+        console.log("✓ Facebook user message saved")
+      }
+    } catch (dbError) {
+      console.error("⚠️ Database error (non-blocking):", dbError.message)
+    }
+
+    console.log("\n--- Calling Deepseek AI (Facebook) ---")
+    const aiResponse = await generateDeepseekResponse(messageText, `fb_${senderId}`)
+    console.log("🤖 AI Response:", aiResponse)
+
+    // Save bot response to Supabase (non-blocking)
+    try {
+      console.log("💾 Saving bot response to database...")
+      const { error: saveBotError } = await supabase
+        .from("messages")
+        .insert({
+          phone: `fb_${senderId}`,
+          role: "assistant",
+          content: aiResponse
+        })
+      
+      if (saveBotError) {
+        console.error("⚠️ Error saving bot response:", saveBotError)
+      } else {
+        console.log("✓ Bot response saved")
+      }
+    } catch (dbError) {
+      console.error("⚠️ Database error (non-blocking):", dbError.message)
+    }
+
+    console.log("\n--- Sending Facebook message ---")
+    await sendFacebookMessage(senderId, aiResponse)
+
+    console.log("✓ Facebook webhook processing complete\n")
+    res.sendStatus(200)
+
+  } catch (err) {
+
+    console.error("❌ ERROR in Facebook webhook processing:")
+    console.error("Error message:", err.message)
+    console.error("Error stack:", err.stack)
+    res.sendStatus(500)
+
+  }
+
+})
+
+
+// ---------- SEND MESSAGE TO FACEBOOK ----------
+async function sendFacebookMessage(senderId, text) {
+
+  const TOKEN = FACEBOOK_ACCESS_TOKEN
+
+  console.log("Preparing Facebook message...")
+  console.log("To:", senderId)
+  console.log("Message length:", text?.length)
+
+  const formattedText = formatWhatsAppText(text)
+
+  const url = "https://graph.facebook.com/v18.0/me/messages"
+  const payload = {
+    recipient: { id: senderId },
+    message: { text: formattedText }
+  }
+
+  console.log("Facebook API URL:", url)
+  console.log("Payload:", JSON.stringify(payload, null, 2))
+
+  try {
+
+    const response = await axios.post(url, payload, {
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        "Content-Type": "application/json"
+      }
+    })
+
+    console.log("✓ Facebook API response:", response.data)
+    console.log("✓ Facebook message sent successfully to", senderId)
+
+  } catch (err) {
+
+    console.error("❌ Failed to send Facebook message:")
     console.error("Status:", err.response?.status)
     console.error("Error data:", JSON.stringify(err.response?.data, null, 2))
     console.error("Error message:", err.message)
